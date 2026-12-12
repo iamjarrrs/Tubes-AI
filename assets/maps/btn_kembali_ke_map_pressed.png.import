@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://deoh56jaq6u8k"
-path="res://.godot/imported/btn_kembali_ke_map_pressed.png-7a79d3e00a1e988af6f03a90ff5c78d8.ctex"
+path="res://.godot/imported/btn_kembali_ke_map_pressed.png-15762e97b0803a644a757086e4b9956a.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/maps/btn_kembali_ke_map_pressed.png"
-dest_files=["res://.godot/imported/btn_kembali_ke_map_pressed.png-7a79d3e00a1e988af6f03a90ff5c78d8.ctex"]
+source_file="res://map/btn_kembali_ke_map_pressed.png"
+dest_files=["res://.godot/imported/btn_kembali_ke_map_pressed.png-15762e97b0803a644a757086e4b9956a.ctex"]
 
 [params]
 

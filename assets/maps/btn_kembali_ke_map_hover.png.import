@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bt5cjlmodpwx5"
-path="res://.godot/imported/btn_kembali_ke_map_hover.png-dc871e3b23cd9885d9c3efc643ce7174.ctex"
+path="res://.godot/imported/btn_kembali_ke_map_hover.png-e9c8637d6c1fc8a2408d9961c7bc5db7.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/maps/btn_kembali_ke_map_hover.png"
-dest_files=["res://.godot/imported/btn_kembali_ke_map_hover.png-dc871e3b23cd9885d9c3efc643ce7174.ctex"]
+source_file="res://map/btn_kembali_ke_map_hover.png"
+dest_files=["res://.godot/imported/btn_kembali_ke_map_hover.png-e9c8637d6c1fc8a2408d9961c7bc5db7.ctex"]
 
 [params]
 

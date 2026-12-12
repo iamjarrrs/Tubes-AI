@@ -1,3 +1,5 @@
 .godot/.godot/
 
 .godot/
+.env
+llm_config.cfg

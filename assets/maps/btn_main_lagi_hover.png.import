@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://3mx21lhxt83k"
-path="res://.godot/imported/btn_main_lagi_hover.png-295c38e9cc1810e9747debc33e8aa46c.ctex"
+path="res://.godot/imported/btn_main_lagi_hover.png-ac8f4dd13d9cb44e9962de72e9957bdc.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/maps/btn_main_lagi_hover.png"
-dest_files=["res://.godot/imported/btn_main_lagi_hover.png-295c38e9cc1810e9747debc33e8aa46c.ctex"]
+source_file="res://map/btn_main_lagi_hover.png"
+dest_files=["res://.godot/imported/btn_main_lagi_hover.png-ac8f4dd13d9cb44e9962de72e9957bdc.ctex"]
 
 [params]
 

@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b0h0qgbo6xa0u"
-path="res://.godot/imported/btn_lanjut_ke_arena_normal.png-fee5e45b4e343ea785f092e5529ec189.ctex"
+path="res://.godot/imported/btn_lanjut_ke_arena_normal.png-e1852bba7ca028d309bf932fe6811a4d.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/maps/btn_lanjut_ke_arena_normal.png"
-dest_files=["res://.godot/imported/btn_lanjut_ke_arena_normal.png-fee5e45b4e343ea785f092e5529ec189.ctex"]
+source_file="res://map/btn_lanjut_ke_arena_normal.png"
+dest_files=["res://.godot/imported/btn_lanjut_ke_arena_normal.png-e1852bba7ca028d309bf932fe6811a4d.ctex"]
 
 [params]
 
