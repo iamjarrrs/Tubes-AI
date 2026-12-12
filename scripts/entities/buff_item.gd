@@ -7,6 +7,7 @@ var anim_time := 0.0
 var particles: Array[Dictionary] = []
 var is_picked_up := false
 var pickup_anim_time := 0.0
+var buff_type := ""
 
 @onready var shape_node: CollisionShape2D
 
@@ -72,13 +73,50 @@ func _on_body_entered(body: Node2D) -> void:
 	if body.is_in_group("player") or body.name == "BattleNPC" or body.is_in_group("npc"):
 		collect(body)
 
+func set_buff_type(type_name: String) -> void:
+	var normalized := type_name.strip_edges().to_upper()
+	match normalized:
+		"ATTACK", "DEFENSE", "HEAL":
+			buff_type = normalized
+		_:
+			buff_type = ""
+	queue_redraw()
+
+func _get_buff_label() -> String:
+	match buff_type:
+		"ATTACK":
+			return "★ BUFF (+10 ATK) ★"
+		"DEFENSE":
+			return "★ BUFF (+15 DEF) ★"
+		"HEAL":
+			return "★ BUFF (+25 HP) ★"
+		_:
+			return "★ BUFF (+10 ATK) ★"
+
+func _get_buff_colors() -> Dictionary:
+	match buff_type:
+		"ATTACK":
+			return {"liquid": Color("ff5a5f"), "light": Color("ffb0a8"), "aura": Color("ff3038")}
+		"DEFENSE":
+			return {"liquid": Color("4fa3ff"), "light": Color("a5d4ff"), "aura": Color("2478d4")}
+		"HEAL":
+			return {"liquid": Color("49d17d"), "light": Color("b7f0ca"), "aura": Color("2bad66")}
+		_:
+			return {"liquid": Color("76d6a0"), "light": Color("d5f4a8"), "aura": Color("4ea67a")}
+
 func _draw() -> void:
+	var buff_colors := _get_buff_colors()
+	var aura_color: Color = buff_colors["aura"]
+	var liquid_color: Color = buff_colors["liquid"]
+	var light_color: Color = buff_colors["light"]
 	if is_picked_up:
 		# Animasi burst saat buff terambil
 		var ring_radius := 20.0 + pickup_anim_time * 45.0
 		var ring_alpha := maxf(0.0, 1.0 - pickup_anim_time)
-		draw_arc(Vector2.ZERO, ring_radius, 0.0, TAU, 32, Color(1.0, 0.88, 0.35, ring_alpha), 3.0)
-		draw_circle(Vector2.ZERO, 14.0 * (1.0 - pickup_anim_time), Color(0.4, 0.95, 0.65, ring_alpha))
+		var ring_color := Color(aura_color.r, aura_color.g, aura_color.b, ring_alpha)
+		var pickup_color := Color(liquid_color.r, liquid_color.g, liquid_color.b, ring_alpha)
+		draw_arc(Vector2.ZERO, ring_radius, 0.0, TAU, 32, ring_color, 3.0)
+		draw_circle(Vector2.ZERO, 14.0 * (1.0 - pickup_anim_time), pickup_color)
 		return
 
 	if not is_available:
@@ -95,8 +133,8 @@ func _draw() -> void:
 
 	# 2. Glowing Outer Aura
 	var outer_radius := 26.0 + pulse * 6.0
-	draw_circle(center, outer_radius, Color(0.2, 0.9, 0.5, 0.15))
-	draw_circle(center, outer_radius * 0.75, Color(0.9, 0.8, 0.2, 0.22))
+	draw_circle(center, outer_radius, Color(aura_color.r, aura_color.g, aura_color.b, 0.15))
+	draw_circle(center, outer_radius * 0.75, Color(light_color.r, light_color.g, light_color.b, 0.22))
 
 	# 3. Rotating Magic Runes / Aksen Berlian
 	var rot := anim_time * 1.8
@@ -119,8 +157,8 @@ func _draw() -> void:
 
 	# Cairan Elixir Berpendar
 	var liquid_radius := 11.0 + pulse * 1.5
-	draw_circle(center, liquid_radius, Color("76d6a0"))
-	draw_circle(center, liquid_radius * 0.6, Color("d5f4a8"))
+	draw_circle(center, liquid_radius, liquid_color)
+	draw_circle(center, liquid_radius * 0.6, light_color)
 
 	# Leher & Sumbat Botol Emas
 	draw_rect(Rect2(center + Vector2(-5, -19), Vector2(10, 6)), Color("e6ad62"), true)
@@ -138,9 +176,9 @@ func _draw() -> void:
 	var label_pos := center + Vector2(-60, -32)
 	# Background tag gelap
 	draw_rect(Rect2(label_pos + Vector2(0, -2), Vector2(120, 18)), Color(0.04, 0.08, 0.10, 0.88), true)
-	draw_rect(Rect2(label_pos + Vector2(0, -2), Vector2(120, 18)), Color("e6ad62"), false, 1.5)
+	draw_rect(Rect2(label_pos + Vector2(0, -2), Vector2(120, 18)), light_color, false, 1.5)
 	# Teks label
-	draw_string(ThemeDB.fallback_font, label_pos + Vector2(6, 11), "★ BUFF (+10 ATK) ★", HORIZONTAL_ALIGNMENT_CENTER, 108, 11, Color(1.0, 0.92, 0.45, 1.0))
+	draw_string(ThemeDB.fallback_font, label_pos + Vector2(6, 11), _get_buff_label(), HORIZONTAL_ALIGNMENT_CENTER, 108, 11, light_color)
 
 func _draw_custom_shadow(pos: Vector2, radii: Vector2, color: Color) -> void:
 	var points: PackedVector2Array = []

@@ -31,6 +31,13 @@ var value_iteration_iterations := 0
 var _last_observation_key := ""
 var _state_values: Dictionary = {}
 
+func apply_commander_override(overrides: Dictionary) -> float:
+	if overrides == null:
+		return belief_success
+	if overrides.has("belief_success"):
+		belief_success = clampf(float(overrides["belief_success"]), 0.1, 0.90)
+	return belief_success
+
 func observe(observation: String) -> bool:
 	var key := observation.strip_edges().to_lower()
 	if key.is_empty() or key == _last_observation_key:

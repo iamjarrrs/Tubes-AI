@@ -36,6 +36,7 @@ var prompt_title_label: Label
 var prompt_subtitle_label: Label
 var npc_sought_buff := false
 var npc_buff_used := false
+var commander_prior_applied := false
 
 func _ready() -> void:
 	map_root = get_parent() as Node2D
@@ -54,6 +55,7 @@ func _ready() -> void:
 	kb_engine = KB_ENGINE_SCRIPT.new()
 	planner = PLANNER_SCRIPT.new()
 	decision_engine = DECISION_ENGINE_SCRIPT.new()
+	_apply_commander_prior_override()
 
 	var background := _get_map_background()
 	if game_state and game_state.has_method("ensure_arena_camera"):
@@ -63,6 +65,12 @@ func _ready() -> void:
 
 	buff_item = BUFF_ITEM_SCRIPT.new() as Area2D
 	buff_item.global_position = item_world_position
+	if game_state != null:
+		var overrides_variant = game_state.get("commander_overrides")
+		if overrides_variant is Dictionary:
+			var buff_type := str((overrides_variant as Dictionary).get("buff_type", "")).to_upper()
+			if buff_item.has_method("set_buff_type"):
+				buff_item.call("set_buff_type", buff_type)
 	map_root.add_child(buff_item)
 	buff_item.connect("collected", _on_item_collected)
 
@@ -229,7 +237,21 @@ func _execute_instant_action(action_name: String) -> void:
 		if has_npc_buff:
 			has_npc_buff = false
 			npc_buff_used = true
-			game_state.npc_base_stats["attack"] = int(game_state.npc_base_stats.get("attack", 30)) + 10
+			var buff_type := ""
+			if game_state != null:
+				var overrides_variant = game_state.get("commander_overrides")
+				if overrides_variant is Dictionary:
+					buff_type = str((overrides_variant as Dictionary).get("buff_type", "")).to_upper()
+
+			match buff_type:
+				"ATTACK":
+					game_state.npc_base_stats["attack"] = int(game_state.npc_base_stats.get("attack", 30)) + 10
+				"DEFENSE":
+					game_state.npc_base_stats["defense"] = int(game_state.npc_base_stats.get("defense", 0)) + 15
+				"HEAL":
+					game_state.npc_base_stats["hp"] = int(game_state.npc_base_stats.get("hp", 100)) + 25
+				_:
+					game_state.npc_base_stats["attack"] = int(game_state.npc_base_stats.get("attack", 30)) + 10
 		_update_predicates(["item_used"], ["has_item"])
 
 		# SKENARIO 1: NPC SUDAH MENGAMBIL DAN MEMAKAI BUFF
@@ -238,12 +260,25 @@ func _execute_instant_action(action_name: String) -> void:
 		_standby_after_buff()
 
 func _standby_after_buff() -> void:
+	var buff_label := "+10 ATK"
+	var buff_type := ""
+	if game_state != null:
+		var overrides_variant = game_state.get("commander_overrides")
+		if overrides_variant is Dictionary:
+			buff_type = str((overrides_variant as Dictionary).get("buff_type", "")).to_upper()
+	match buff_type:
+		"ATTACK":
+			buff_label = "+10 ATK"
+		"DEFENSE":
+			buff_label = "+15 DEF"
+		"HEAL":
+			buff_label = "+25 HP"
 	npc.call("stop_planner_navigation")
 	moving_step = false
 	current_step = "buff_acquired_standby"
 	awaiting_battle_start = true
 	_show_battle_prompt(
-		"✨ NPC SUDAH MENGAMBIL BUFF (+10 ATK)!",
+		"✨ NPC SUDAH MENGAMBIL BUFF (%s)!" % buff_label,
 		"NPC telah diperkuat dan siap bertarung di posisinya. Tekan [B] atau klik tombol di bawah untuk Memulai Pertarungan."
 	)
 	_update_overlay()
@@ -265,7 +300,26 @@ func _on_item_collected(by: Node) -> void:
 	# Jika MC (Player) yang mengambil buff:
 	if by == player and not player_buffed:
 		player_buffed = true
-		game_state.mc_base_stats["attack"] = int(game_state.mc_base_stats.get("attack", 30)) + 10
+		var buff_type := ""
+		if game_state != null:
+			var overrides_variant = game_state.get("commander_overrides")
+			if overrides_variant is Dictionary:
+				buff_type = str((overrides_variant as Dictionary).get("buff_type", "")).to_upper()
+
+		var buff_label := "+10 ATK"
+		match buff_type:
+			"ATTACK":
+				game_state.mc_base_stats["attack"] = int(game_state.mc_base_stats.get("attack", 30)) + 10
+				buff_label = "+10 ATK"
+			"DEFENSE":
+				game_state.mc_base_stats["defense"] = int(game_state.mc_base_stats.get("defense", 0)) + 15
+				buff_label = "+15 DEF"
+			"HEAL":
+				game_state.mc_base_stats["hp"] = int(game_state.mc_base_stats.get("hp", 100)) + 25
+				buff_label = "+25 HP"
+			_:
+				game_state.mc_base_stats["attack"] = int(game_state.mc_base_stats.get("attack", 30)) + 10
+				buff_label = "+10 ATK"
 		_update_predicates([], ["item_available"])
 
 		# Jika tadinya NPC sedang berniat mencari buff, picu Dynamic Replanning
@@ -275,7 +329,7 @@ func _on_item_collected(by: Node) -> void:
 			current_step = "standby_for_player"
 			awaiting_battle_start = true
 			_show_battle_prompt(
-				"⚡ MC MENGAMBIL BUFF (+10 ATK) DULUAN!",
+				"⚡ MC MENGAMBIL BUFF (%s) DULUAN!" % buff_label,
 				"Peti habis! NPC beralih siap bertarung. Tekan [B] untuk Memulai Pertarungan Minimax."
 			)
 			_replan("MC mengambil buff; KB dan planner beralih direct engage")
@@ -328,6 +382,18 @@ func _update_decision_observation() -> bool:
 	elif mc_distance > npc_distance * 1.3 + 40.0:
 		observation = "mc_far"
 	return decision_engine.observe(observation)
+
+func _apply_commander_prior_override() -> void:
+	if commander_prior_applied or decision_engine == null:
+		return
+	var overrides: Dictionary = {}
+	if game_state != null:
+		var overrides_variant = game_state.get("commander_overrides")
+		if overrides_variant is Dictionary:
+			overrides = overrides_variant
+	if decision_engine.has_method("apply_commander_override"):
+		decision_engine.call("apply_commander_override", overrides)
+	commander_prior_applied = true
 
 func _evaluate_decision() -> void:
 	if decision_engine == null:
@@ -477,14 +543,5 @@ func _update_overlay() -> void:
 		current_decision_debug["npc_buff_distance"] = npc.global_position.distance_to(buff_item.global_position)
 	overlay.call("set_ai_debug_data", {
 		"facts": kb_engine.get_facts() if kb_engine else [],
-		"query": kb_engine.last_query if kb_engine else "GOAL",
-		"answer": goal_answer,
-		"plan": current_plan,
-		"plan_index": plan_index,
-		"predicates": predicates.duplicate(),
-		"step": current_step,
-		"replanning": replanning_note,
-		"planner_status": planner.last_status if planner else "",
-		"planner_error": planner.last_error if planner else "",
-		"decision": current_decision_debug
+		"query": kb_engine.last_query if kb_engine else "",
 	})
