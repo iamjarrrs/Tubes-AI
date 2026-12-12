@@ -352,6 +352,31 @@ func _finish_battle(mc_won: bool) -> void:
 	result_row.visible = true
 	log_label.text += "\n%s." % ("NPC kehabisan HP" if mc_won else "MC kehabisan HP")
 
+	var active_overrides: Dictionary = {}
+	var npc_used_buff := false
+	if game_state != null:
+		if "commander_overrides" in game_state:
+			var overrides_value: Variant = game_state.get("commander_overrides")
+			if overrides_value is Dictionary:
+				active_overrides = overrides_value.duplicate(true)
+	var npc_controller := get_node_or_null("/root/CurrentScene/NPCController")
+	if npc_controller == null:
+		npc_controller = get_tree().root.find_child("NPCController", true, false)
+	if npc_controller != null:
+		npc_used_buff = bool(npc_controller.get("npc_buff_used"))
+	var match_summary := {
+		"mc_won": mc_won,
+		"npc_won": not mc_won,
+		"mc_hp_remaining": mc_hp,
+		"npc_hp_remaining": npc_hp,
+		"active_overrides": active_overrides,
+		"npc_used_buff": npc_used_buff
+	}
+	# Kirim fakta akhir battle ke Commander setelah UI hasil tampil, agar refleksi Tahap 5 tidak menahan transisi.
+	var agent := get_node_or_null("/root/CommanderAgent")
+	if agent != null and agent.has_method("generate_reflection"):
+		agent.call_deferred("generate_reflection", match_summary)
+
 func _on_rematch_pressed() -> void:
 	mc_hp = mc_max_hp
 	npc_hp = npc_max_hp
