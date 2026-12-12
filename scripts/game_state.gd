@@ -39,6 +39,7 @@ var npc_loadout: Dictionary = {
 	"armor": {},
 	"accessory": {}
 }
+var commander_overrides: Dictionary = {}
 
 func _ready() -> void:
 	call_deferred("_init_display_mode")
@@ -48,6 +49,7 @@ func _init_display_mode() -> void:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 
 func reset_draft() -> void:
+	commander_overrides = {}
 	mc_loadout = {
 		"element": "",
 		"weapon": {},

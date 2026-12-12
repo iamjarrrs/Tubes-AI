@@ -4,8 +4,15 @@ extends CanvasLayer
 @onready var npc_cards: HBoxContainer = $CenterContainer/PanelContainer/Content/NPCCards
 @onready var game_state: Node = get_node("/root/GameState")
 
+var start_button: TextureButton
+var commander_status_label: Label
+var commander_taunt_label: Label
+var commander_ready_received := false
+var commander_fallback_timer: Timer
+
 func _ready() -> void:
 	_set_map_background()
+	_setup_commander_ui()
 
 	# 1. Ambil loadout MC
 	var mc_loadout_variant = game_state.mc_loadout if "mc_loadout" in game_state else {}
@@ -28,7 +35,7 @@ func _ready() -> void:
 	_add_loadout_cards(mc_cards, mc_loadout)
 	_add_loadout_cards(npc_cards, npc_loadout)
 	$CenterContainer/PanelContainer/Content/StatsLabel.text = _make_stats_text(mc_loadout, npc_loadout)
-	var start_button := TextureButton.new()
+	start_button = TextureButton.new()
 	start_button.custom_minimum_size = Vector2(300.0, 53.0)
 	start_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	start_button.focus_mode = Control.FOCUS_NONE
@@ -39,12 +46,9 @@ func _ready() -> void:
 	start_button.texture_hover = load("res://assets/maps/btn_lanjut_ke_arena_hover.png") as Texture2D
 	start_button.texture_pressed = load("res://assets/maps/btn_lanjut_ke_arena_pressed.png") as Texture2D
 	start_button.texture_disabled = start_button.texture_normal
+	start_button.disabled = not commander_ready_received
 	start_button.pressed.connect(_on_start_battle_pressed)
 	$CenterContainer/PanelContainer/Content.add_child(start_button)
-
-func _on_start_battle_pressed() -> void:
-	game_state.call("start_ai_planning_stage", self)
-	queue_free()
 
 func _set_map_background() -> void:
 	var selected_map: String = str(game_state.get("selected_map")).to_lower()
@@ -153,3 +157,66 @@ func _get_artwork_path(category: String, item_name: String) -> String:
 			return ""
 	var path := "res://assets/%s/%s.jpg" % [category_directory, file_name]
 	return path if ResourceLoader.exists(path) else ""
+
+func _setup_commander_ui() -> void:
+	var content := $CenterContainer/PanelContainer/Content as VBoxContainer
+	commander_status_label = Label.new()
+	commander_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	commander_status_label.text = "Commander: Menganalisis matchup..."
+	content.add_child(commander_status_label)
+
+	commander_taunt_label = Label.new()
+	commander_taunt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	commander_taunt_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	commander_taunt_label.text = ""
+	content.add_child(commander_taunt_label)
+
+	commander_fallback_timer = Timer.new()
+	commander_fallback_timer.one_shot = true
+	commander_fallback_timer.wait_time = 5.0
+	commander_fallback_timer.timeout.connect(_on_commander_fallback)
+	add_child(commander_fallback_timer)
+	commander_fallback_timer.start()
+
+	var commander_agent := get_node_or_null("/root/CommanderAgent")
+	if commander_agent != null:
+		if commander_agent.has_signal("command_ready"):
+			commander_agent.connect("command_ready", _on_commander_command_ready)
+		if commander_agent.has_method("plan_pre_arena"):
+			commander_agent.call("plan_pre_arena")
+		else:
+			_on_commander_fallback()
+	else:
+		commander_status_label.text = "Commander: Mock lokal aktif"
+		var mock_timer := Timer.new()
+		mock_timer.one_shot = true
+		mock_timer.wait_time = 0.8
+		mock_timer.timeout.connect(_run_mock_commander)
+		add_child(mock_timer)
+		mock_timer.start()
+
+func _run_mock_commander() -> void:
+	game_state.commander_overrides = {}
+	_on_commander_command_ready("Pertandingan dimulai. Gunakan strategi default dengan hati-hati.")
+
+func _on_commander_command_ready(taunt: String) -> void:
+	if commander_ready_received:
+		return
+	commander_ready_received = true
+	commander_status_label.text = "Commander: Siap"
+	commander_taunt_label.text = taunt.strip_edges() if not taunt.strip_edges().is_empty() else "Komandan siap."
+	if is_instance_valid(commander_fallback_timer):
+		commander_fallback_timer.stop()
+	if is_instance_valid(start_button):
+		start_button.disabled = false
+
+func _on_commander_fallback() -> void:
+	if commander_ready_received:
+		return
+	game_state.commander_overrides = {}
+	commander_status_label.text = "Commander: FALLBACK"
+	_on_commander_command_ready("Koneksi Komandan gagal. Arena memakai konfigurasi default Tahap 4.")
+
+func _on_start_battle_pressed() -> void:
+	game_state.call("start_ai_planning_stage", self)
+	queue_free()
