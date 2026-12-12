@@ -1,5 +1,7 @@
 extends CanvasLayer
 
+const COMMANDER_MEMORY := preload("res://scripts/ai/commander_memory.gd")
+
 var npc: CharacterBody2D = null
 var player: CharacterBody2D = null
 var controller: Node = null
@@ -7,13 +9,14 @@ var panel: PanelContainer
 var content_label: RichTextLabel
 var toggle_btn: Button
 var menu_panel: PanelContainer
+var commander_controls: HBoxContainer
 var menu_buttons: Dictionary = {}
 var ai_data: Dictionary = {}
 var active_section := ""
 var menu_animation: Tween
 
 func _ready() -> void:
-	layer = 140
+	layer = 240
 	_build_ui()
 	_bind_targets()
 
@@ -67,15 +70,35 @@ func _build_ui() -> void:
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_theme_stylebox_override("panel", _panel_style())
 
+	var panel_content := VBoxContainer.new()
+	panel_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel_content.add_theme_constant_override("separation", 8)
+	panel.add_child(panel_content)
+
+	var text_scroll := ScrollContainer.new()
+	text_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	text_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel_content.add_child(text_scroll)
+
+	var text_content := VBoxContainer.new()
+	text_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	text_scroll.add_child(text_content)
+	var text_top_margin := Control.new()
+	text_top_margin.custom_minimum_size.y = 12.0
+	text_content.add_child(text_top_margin)
+
 	content_label = RichTextLabel.new()
 	content_label.bbcode_enabled = true
 	content_label.fit_content = true
 	content_label.scroll_active = false
 	content_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content_label.custom_minimum_size = Vector2(300.0, 0.0)
+	content_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content_label.add_theme_font_size_override("normal_font_size", 12)
 	content_label.add_theme_font_size_override("bold_font_size", 12)
-	panel.add_child(content_label)
+	text_content.add_child(content_label)
 	add_child(panel)
 	panel.visible = false
 
@@ -91,6 +114,27 @@ func _build_ui() -> void:
 	_add_menu_button(menu_content, "KB", "kb")
 	_add_menu_button(menu_content, "Planner", "planner")
 	_add_menu_button(menu_content, "Decision", "decision")
+	_add_menu_button(menu_content, "Commander", "commander")
+
+	commander_controls = HBoxContainer.new()
+	commander_controls.alignment = BoxContainer.ALIGNMENT_CENTER
+	commander_controls.size_flags_vertical = Control.SIZE_SHRINK_END
+	commander_controls.custom_minimum_size.y = 28.0
+	commander_controls.add_theme_constant_override("separation", 8)
+	var refresh_memory_button := Button.new()
+	refresh_memory_button.text = "Refresh Memory"
+	refresh_memory_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	refresh_memory_button.custom_minimum_size.y = 28.0
+	refresh_memory_button.pressed.connect(_refresh_commander_memory)
+	commander_controls.add_child(refresh_memory_button)
+	var clear_memory_button := Button.new()
+	clear_memory_button.text = "Clear Memory"
+	clear_memory_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	clear_memory_button.custom_minimum_size.y = 28.0
+	clear_memory_button.pressed.connect(_clear_commander_memory)
+	commander_controls.add_child(clear_memory_button)
+	panel_content.add_child(commander_controls)
+	commander_controls.visible = false
 
 	_position_panel()
 	get_viewport().size_changed.connect(_position_panel)
@@ -99,8 +143,9 @@ func _position_panel() -> void:
 	if not is_instance_valid(panel) or not is_instance_valid(toggle_btn):
 		return
 	var vp_width := get_viewport().get_visible_rect().size.x
+	var vp_height := get_viewport().get_visible_rect().size.y
 	var panel_width := minf(390.0, vp_width - 20.0)
-	panel.custom_minimum_size = Vector2(panel_width, 0.0)
+	panel.custom_minimum_size = Vector2(panel_width, maxf(180.0, vp_height - 58.0))
 	content_label.custom_minimum_size = Vector2(panel_width - 64.0, 0.0)
 	toggle_btn.position = Vector2(maxf(10.0, vp_width - 48.0), 8.0)
 	panel.position = Vector2(maxf(10.0, vp_width - panel_width - 10.0), 48.0)
@@ -161,6 +206,7 @@ func _style_menu_button(button: Button, selected: bool) -> void:
 func _select_section(section: String) -> void:
 	active_section = section
 	panel.visible = true
+	commander_controls.visible = section == "commander"
 	_hide_menu()
 	for key in menu_buttons:
 		_style_menu_button(menu_buttons[key], key == active_section)
@@ -209,7 +255,14 @@ func _refresh_display() -> void:
 		"decision":
 			section_title = "Decision"
 			_append_decision(lines)
-	lines.push_front("[b][color=#62b4a9]%s[/color][/b] [color=#99a2a8]%d FPS[/color]" % [section_title, Engine.get_frames_per_second()])
+		"commander":
+			section_title = "Commander"
+			_append_commander(lines)
+	if active_section == "commander":
+		lines.push_front("[color=#99a2a8]%d FPS[/color]" % Engine.get_frames_per_second())
+		lines.push_front("[b][color=#62b4a9]%s[/color][/b]" % section_title)
+	else:
+		lines.push_front("[b][color=#62b4a9]%s[/color][/b] [color=#99a2a8]%d FPS[/color]" % [section_title, Engine.get_frames_per_second()])
 	_append_arena(lines)
 	content_label.text = "\n".join(lines)
 
@@ -276,6 +329,45 @@ func _append_decision(lines: Array[String]) -> void:
 	lines.append("Gamma %.2f  |  Iterasi %d" % [float(decision.get("discount_factor", 0.0)), int(decision.get("iterations", 0))])
 	lines.append("Alasan  %s" % str(decision.get("reason", "-")))
 
+## Merender jejak agent dan episodic memory agar keputusan Commander Tahap 5 dapat diaudit saat runtime.
+func _append_commander(lines: Array[String]) -> void:
+	var agent := get_node_or_null("/root/CommanderAgent")
+	var debug_logs: Dictionary = {}
+	if agent != null:
+		if "debug_logs" in agent:
+			var logs_value: Variant = agent.get("debug_logs")
+			if logs_value is Dictionary:
+				debug_logs = logs_value
+	else:
+		lines.append("CommanderAgent belum terpasang")
+
+	_append_commander_log_section(lines, "Chain-of-Thought (CoT)", debug_logs.get("cot", []))
+	_append_commander_log_section(lines, "Tool Calls & CP Budget", debug_logs.get("tools", []))
+	_append_commander_log_section(lines, "Guardrail & Fallback Status", debug_logs.get("guardrail", []))
+	_append_commander_log_section(lines, "Episodic Memory", COMMANDER_MEMORY.read_entries())
+
+## Menampilkan satu kategori log dengan fallback kosong agar autoload yang belum tersedia tidak merusak overlay.
+func _append_commander_log_section(lines: Array[String], title: String, entries: Variant) -> void:
+	lines.append("[b][color=#e6ad62]%s[/color][/b]" % title)
+	if not entries is Array or entries.is_empty():
+		lines.append("  (kosong)")
+		return
+	for entry in entries:
+		lines.append("  %s" % _escape_commander_text(str(entry)))
+
+## Menetralkan pembuka tag BBCode dari log agent supaya teks debug tampil sebagai data, bukan markup.
+func _escape_commander_text(value: String) -> String:
+	return value.replace("[", "[lb]")
+
+## Memuat ulang tampilan memory dari disk setelah ada refleksi baru selama sesi Tahap 5.
+func _refresh_commander_memory() -> void:
+	_refresh_display()
+
+## Menghapus pelajaran persisten dari tab Commander untuk reset atau pengujian.
+func _clear_commander_memory() -> void:
+	COMMANDER_MEMORY.clear_memory()
+	_refresh_display()
+
 func _append_arena(lines: Array[String]) -> void:
 	if not is_instance_valid(npc):
 		return
@@ -308,28 +400,28 @@ func _append_arena(lines: Array[String]) -> void:
 func _panel_style() -> StyleBox:
 	var tex := load("res://assets/ui/debug_panel_frame1.png") as Texture2D
 	if tex:
-		var style := StyleBoxTexture.new()
-		style.texture = tex
-		style.texture_margin_left = 30.0
-		style.texture_margin_right = 30.0
-		style.texture_margin_top = 28.0
-		style.texture_margin_bottom = 28.0
-		style.content_margin_left = 32.0
-		style.content_margin_right = 32.0
-		style.content_margin_top = 34.0
-		style.content_margin_bottom = 32.0
-		return style
+		var texture_style := StyleBoxTexture.new()
+		texture_style.texture = tex
+		texture_style.texture_margin_left = 30.0
+		texture_style.texture_margin_right = 30.0
+		texture_style.texture_margin_top = 28.0
+		texture_style.texture_margin_bottom = 28.0
+		texture_style.content_margin_left = 32.0
+		texture_style.content_margin_right = 32.0
+		texture_style.content_margin_top = 34.0
+		texture_style.content_margin_bottom = 32.0
+		return texture_style
 
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.03, 0.05, 0.08, 0.94)
-	style.border_color = Color("4b91b8")
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(6)
-	style.content_margin_left = 10.0
-	style.content_margin_right = 10.0
-	style.content_margin_top = 8.0
-	style.content_margin_bottom = 8.0
-	return style
+	var flat_style := StyleBoxFlat.new()
+	flat_style.bg_color = Color(0.03, 0.05, 0.08, 0.94)
+	flat_style.border_color = Color("4b91b8")
+	flat_style.set_border_width_all(1)
+	flat_style.set_corner_radius_all(6)
+	flat_style.content_margin_left = 10.0
+	flat_style.content_margin_right = 10.0
+	flat_style.content_margin_top = 8.0
+	flat_style.content_margin_bottom = 8.0
+	return flat_style
 
 func _menu_panel_style() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
