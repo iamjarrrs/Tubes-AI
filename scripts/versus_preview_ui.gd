@@ -4,11 +4,18 @@ extends CanvasLayer
 @onready var npc_cards: HBoxContainer = $CenterContainer/PanelContainer/Content/NPCCards
 @onready var game_state: Node = get_node("/root/GameState")
 
+const CLOUD_BUBBLE_TEX_PATH := "res://assets/ui/commander_cloud_bubble.png"
+
 var start_button: TextureButton
+var commander_bubble: Control
+var commander_cloud_panel: Control
 var commander_status_label: Label
 var commander_taunt_label: Label
 var commander_ready_received := false
+var _commander_used_fallback := false
 var commander_fallback_timer: Timer
+var _float_time := 0.0
+var _bubble_base_y := 112.0
 
 func _ready() -> void:
 	_set_map_background()
@@ -159,17 +166,9 @@ func _get_artwork_path(category: String, item_name: String) -> String:
 	return path if ResourceLoader.exists(path) else ""
 
 func _setup_commander_ui() -> void:
-	var content := $CenterContainer/PanelContainer/Content as VBoxContainer
-	commander_status_label = Label.new()
-	commander_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	commander_status_label.text = "Commander: Menganalisis matchup..."
-	content.add_child(commander_status_label)
-
-	commander_taunt_label = Label.new()
-	commander_taunt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	commander_taunt_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	commander_taunt_label.text = ""
-	content.add_child(commander_taunt_label)
+	_build_commander_floating_cloud()
+	get_viewport().size_changed.connect(_position_commander_bubble)
+	call_deferred("_position_commander_bubble")
 
 	commander_fallback_timer = Timer.new()
 	commander_fallback_timer.one_shot = true
@@ -187,13 +186,166 @@ func _setup_commander_ui() -> void:
 		else:
 			_on_commander_fallback()
 	else:
-		commander_status_label.text = "Commander: Mock lokal aktif"
+		commander_status_label.text = "MOCK"
 		var mock_timer := Timer.new()
 		mock_timer.one_shot = true
 		mock_timer.wait_time = 0.8
 		mock_timer.timeout.connect(_run_mock_commander)
 		add_child(mock_timer)
 		mock_timer.start()
+
+func _process(delta: float) -> void:
+	if not is_instance_valid(commander_bubble):
+		return
+	_float_time += delta
+	commander_bubble.position.y = _bubble_base_y + sin(_float_time * 2.4) * 5.0
+
+func _build_commander_floating_cloud() -> void:
+	var cloud_tex := load(CLOUD_BUBBLE_TEX_PATH) as Texture2D
+	commander_bubble = Control.new()
+	commander_bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	if cloud_tex != null:
+		var bubble_size := Vector2(380.0, 230.0)
+		commander_bubble.custom_minimum_size = bubble_size
+		commander_bubble.size = bubble_size
+		add_child(commander_bubble)
+
+		var cloud_bg := TextureRect.new()
+		cloud_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cloud_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		cloud_bg.stretch_mode = TextureRect.STRETCH_SCALE
+		cloud_bg.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		cloud_bg.texture = cloud_tex
+		# Mirror horizontal (sumbu vertikal) agar ekor awan mengarah ke kartu NPC di sebelah kanan
+		cloud_bg.flip_h = true
+		commander_bubble.add_child(cloud_bg)
+		cloud_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		cloud_bg.custom_minimum_size = bubble_size
+
+		var text_margin := MarginContainer.new()
+		text_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		text_margin.add_theme_constant_override("margin_left", 74)
+		text_margin.add_theme_constant_override("margin_right", 78)
+		text_margin.add_theme_constant_override("margin_top", 50)
+		text_margin.add_theme_constant_override("margin_bottom", 62)
+		commander_bubble.add_child(text_margin)
+		text_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		commander_cloud_panel = text_margin
+
+		var bubble_content := VBoxContainer.new()
+		bubble_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bubble_content.alignment = BoxContainer.ALIGNMENT_CENTER
+		bubble_content.add_theme_constant_override("separation", 4)
+		text_margin.add_child(bubble_content)
+
+		var header_row := HBoxContainer.new()
+		header_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		header_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		header_row.add_theme_constant_override("separation", 6)
+		bubble_content.add_child(header_row)
+
+		var speaker_label := Label.new()
+		speaker_label.text = "COMMANDER"
+		speaker_label.add_theme_font_size_override("font_size", 11)
+		speaker_label.add_theme_color_override("font_color", Color("e6ad62"))
+		header_row.add_child(speaker_label)
+
+		commander_status_label = Label.new()
+		commander_status_label.text = "Menganalisis..."
+		commander_status_label.add_theme_font_size_override("font_size", 11)
+		commander_status_label.add_theme_color_override("font_color", Color("62b4a9"))
+		header_row.add_child(commander_status_label)
+
+		commander_taunt_label = Label.new()
+		commander_taunt_label.custom_minimum_size = Vector2(220.0, 0.0)
+		commander_taunt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		commander_taunt_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		commander_taunt_label.add_theme_font_size_override("font_size", 13)
+		commander_taunt_label.add_theme_color_override("font_color", Color("f4f1e8"))
+		commander_taunt_label.text = "Memeriksa situasi arena dan catatan pertarungan..."
+		bubble_content.add_child(commander_taunt_label)
+		return
+
+	commander_bubble.custom_minimum_size = Vector2(310.0, 140.0)
+	commander_bubble.size = Vector2(310.0, 140.0)
+	add_child(commander_bubble)
+
+	var fallback_panel := PanelContainer.new()
+	fallback_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fallback_panel.custom_minimum_size = Vector2(286.0, 0.0)
+	fallback_panel.position = Vector2.ZERO
+	fallback_panel.add_theme_stylebox_override("panel", _cloud_bubble_style())
+	commander_bubble.add_child(fallback_panel)
+	commander_cloud_panel = fallback_panel
+
+	var bubble_content := VBoxContainer.new()
+	bubble_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bubble_content.add_theme_constant_override("separation", 6)
+	fallback_panel.add_child(bubble_content)
+
+	var header_row := HBoxContainer.new()
+	header_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header_row.add_theme_constant_override("separation", 8)
+	bubble_content.add_child(header_row)
+
+	var speaker_label := Label.new()
+	speaker_label.text = "COMMANDER"
+	speaker_label.add_theme_font_size_override("font_size", 12)
+	speaker_label.add_theme_color_override("font_color", Color("e6ad62"))
+	header_row.add_child(speaker_label)
+
+	commander_status_label = Label.new()
+	commander_status_label.text = "Menganalisis..."
+	commander_status_label.add_theme_font_size_override("font_size", 11)
+	commander_status_label.add_theme_color_override("font_color", Color("62b4a9"))
+	header_row.add_child(commander_status_label)
+
+	commander_taunt_label = Label.new()
+	commander_taunt_label.custom_minimum_size = Vector2(250.0, 0.0)
+	commander_taunt_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	commander_taunt_label.add_theme_font_size_override("font_size", 14)
+	commander_taunt_label.add_theme_color_override("font_color", Color("f4f1e8"))
+	commander_taunt_label.text = "Memeriksa situasi arena dan catatan pertarungan..."
+	bubble_content.add_child(commander_taunt_label)
+
+func _position_commander_bubble() -> void:
+	if not is_instance_valid(commander_bubble) or not is_instance_valid(commander_cloud_panel):
+		return
+	var panel := $CenterContainer/PanelContainer as Control
+	var vp_size := get_viewport().get_visible_rect().size
+	var cloud_size := commander_bubble.size
+	if commander_cloud_panel is PanelContainer:
+		cloud_size = commander_cloud_panel.get_combined_minimum_size()
+		commander_cloud_panel.size = cloud_size
+	var target_x := maxf(10.0, panel.position.x - cloud_size.x - 10.0)
+	if target_x + cloud_size.x > vp_size.x - 20.0:
+		target_x = 10.0
+	_bubble_base_y = clampf(panel.position.y + 30.0, 28.0, maxf(28.0, vp_size.y - cloud_size.y - 30.0))
+	commander_bubble.position = Vector2(target_x, _bubble_base_y)
+
+func _cloud_bubble_style() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.082, 0.125, 0.141, 0.94)
+	style.border_color = Color("62b4a9")
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(18)
+	style.content_margin_left = 16.0
+	style.content_margin_right = 16.0
+	style.content_margin_top = 12.0
+	style.content_margin_bottom = 12.0
+	style.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	style.shadow_size = 8
+	style.shadow_offset = Vector2(0, 4)
+	return style
+
+func _cloud_puff_style(radius: int) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.082, 0.125, 0.141, 0.94)
+	style.border_color = Color("62b4a9")
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(radius)
+	return style
 
 func _run_mock_commander() -> void:
 	game_state.commander_overrides = {}
@@ -203,8 +355,11 @@ func _on_commander_command_ready(taunt: String) -> void:
 	if commander_ready_received:
 		return
 	commander_ready_received = true
-	commander_status_label.text = "Commander: Siap"
+	if not _commander_used_fallback:
+		commander_status_label.text = "Siap"
+		commander_status_label.add_theme_color_override("font_color", Color("6b9c62"))
 	commander_taunt_label.text = taunt.strip_edges() if not taunt.strip_edges().is_empty() else "Komandan siap."
+	call_deferred("_position_commander_bubble")
 	if is_instance_valid(commander_fallback_timer):
 		commander_fallback_timer.stop()
 	if is_instance_valid(start_button):
@@ -213,8 +368,10 @@ func _on_commander_command_ready(taunt: String) -> void:
 func _on_commander_fallback() -> void:
 	if commander_ready_received:
 		return
+	_commander_used_fallback = true
 	game_state.commander_overrides = {}
-	commander_status_label.text = "Commander: FALLBACK"
+	commander_status_label.text = "FALLBACK"
+	commander_status_label.add_theme_color_override("font_color", Color("e6ad62"))
 	_on_commander_command_ready("Koneksi Komandan gagal. Arena memakai konfigurasi default Tahap 4.")
 
 func _on_start_battle_pressed() -> void:

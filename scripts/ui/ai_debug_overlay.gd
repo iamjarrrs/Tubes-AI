@@ -86,7 +86,7 @@ func _build_ui() -> void:
 	text_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	text_scroll.add_child(text_content)
 	var text_top_margin := Control.new()
-	text_top_margin.custom_minimum_size.y = 12.0
+	text_top_margin.custom_minimum_size.y = 4.0
 	text_content.add_child(text_top_margin)
 
 	content_label = RichTextLabel.new()
@@ -103,14 +103,15 @@ func _build_ui() -> void:
 	panel.visible = false
 
 	menu_panel = PanelContainer.new()
-	menu_panel.custom_minimum_size = Vector2(148.0, 0.0)
+	menu_panel.custom_minimum_size = Vector2(172.0, 304.0)
 	menu_panel.add_theme_stylebox_override("panel", _menu_panel_style())
 	var menu_content := VBoxContainer.new()
-	menu_content.add_theme_constant_override("separation", 4)
+	menu_content.alignment = BoxContainer.ALIGNMENT_CENTER
+	menu_content.add_theme_constant_override("separation", 10)
 	menu_panel.add_child(menu_content)
 	add_child(menu_panel)
 	menu_panel.visible = false
-	menu_panel.pivot_offset = Vector2(148.0, 0.0)
+	menu_panel.pivot_offset = Vector2(172.0, 0.0)
 	_add_menu_button(menu_content, "KB", "kb")
 	_add_menu_button(menu_content, "Planner", "planner")
 	_add_menu_button(menu_content, "Decision", "decision")
@@ -119,18 +120,22 @@ func _build_ui() -> void:
 	commander_controls = HBoxContainer.new()
 	commander_controls.alignment = BoxContainer.ALIGNMENT_CENTER
 	commander_controls.size_flags_vertical = Control.SIZE_SHRINK_END
-	commander_controls.custom_minimum_size.y = 28.0
+	commander_controls.custom_minimum_size.y = 40.0
 	commander_controls.add_theme_constant_override("separation", 8)
 	var refresh_memory_button := Button.new()
 	refresh_memory_button.text = "Refresh Memory"
+	refresh_memory_button.focus_mode = Control.FOCUS_NONE
 	refresh_memory_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	refresh_memory_button.custom_minimum_size.y = 28.0
+	refresh_memory_button.custom_minimum_size = Vector2(126.0, 38.0)
+	_style_commander_button(refresh_memory_button, Color(1.0, 1.0, 1.0, 0.96), Color("62b4a9"))
 	refresh_memory_button.pressed.connect(_refresh_commander_memory)
 	commander_controls.add_child(refresh_memory_button)
 	var clear_memory_button := Button.new()
 	clear_memory_button.text = "Clear Memory"
+	clear_memory_button.focus_mode = Control.FOCUS_NONE
 	clear_memory_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	clear_memory_button.custom_minimum_size.y = 28.0
+	clear_memory_button.custom_minimum_size = Vector2(126.0, 38.0)
+	_style_commander_button(clear_memory_button, Color(1.08, 0.88, 0.84, 0.96), Color("c97a4b"))
 	clear_memory_button.pressed.connect(_clear_commander_memory)
 	commander_controls.add_child(clear_memory_button)
 	panel_content.add_child(commander_controls)
@@ -144,13 +149,16 @@ func _position_panel() -> void:
 		return
 	var vp_width := get_viewport().get_visible_rect().size.x
 	var vp_height := get_viewport().get_visible_rect().size.y
-	var panel_width := minf(390.0, vp_width - 20.0)
-	panel.custom_minimum_size = Vector2(panel_width, maxf(180.0, vp_height - 58.0))
-	content_label.custom_minimum_size = Vector2(panel_width - 64.0, 0.0)
+	var panel_height := maxf(180.0, vp_height - 58.0)
+	var panel_width := minf(roundf(panel_height * (616.0 / 1160.0)), vp_width - 20.0)
+	panel.custom_minimum_size = Vector2(panel_width, panel_height)
+	content_label.custom_minimum_size = Vector2(panel_width - 98.0, 0.0)
 	toggle_btn.position = Vector2(maxf(10.0, vp_width - 48.0), 8.0)
 	panel.position = Vector2(maxf(10.0, vp_width - panel_width - 10.0), 48.0)
-	menu_panel.position = Vector2(maxf(10.0, vp_width - 158.0), 48.0)
-	menu_panel.size = Vector2(148.0, menu_panel.get_combined_minimum_size().y)
+	var menu_size := menu_panel.get_combined_minimum_size()
+	menu_panel.size = menu_size
+	menu_panel.pivot_offset = Vector2(menu_size.x, 0.0)
+	menu_panel.position = Vector2(maxf(10.0, vp_width - menu_size.x - 10.0), 48.0)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F3:
@@ -214,6 +222,10 @@ func _select_section(section: String) -> void:
 	panel.reset_size()
 
 func _toggle_menu() -> void:
+	if panel.visible:
+		panel.visible = false
+		_hide_menu()
+		return
 	if menu_panel.visible:
 		_hide_menu()
 		return
@@ -258,11 +270,7 @@ func _refresh_display() -> void:
 		"commander":
 			section_title = "Commander"
 			_append_commander(lines)
-	if active_section == "commander":
-		lines.push_front("[color=#99a2a8]%d FPS[/color]" % Engine.get_frames_per_second())
-		lines.push_front("[b][color=#62b4a9]%s[/color][/b]" % section_title)
-	else:
-		lines.push_front("[b][color=#62b4a9]%s[/color][/b] [color=#99a2a8]%d FPS[/color]" % [section_title, Engine.get_frames_per_second()])
+	lines.push_front("[b][color=#62b4a9]%s[/color][/b]  [color=#99a2a8]%d FPS[/color]" % [section_title, Engine.get_frames_per_second()])
 	_append_arena(lines)
 	content_label.text = "\n".join(lines)
 
@@ -339,21 +347,119 @@ func _append_commander(lines: Array[String]) -> void:
 			if logs_value is Dictionary:
 				debug_logs = logs_value
 	else:
-		lines.append("CommanderAgent belum terpasang")
+		lines.append("[color=#e65f45]CommanderAgent belum terpasang[/color]")
 
-	_append_commander_log_section(lines, "Chain-of-Thought (CoT)", debug_logs.get("cot", []))
-	_append_commander_log_section(lines, "Tool Calls & CP Budget", debug_logs.get("tools", []))
-	_append_commander_log_section(lines, "Guardrail & Fallback Status", debug_logs.get("guardrail", []))
-	_append_commander_log_section(lines, "Episodic Memory", COMMANDER_MEMORY.read_entries())
+	_append_commander_cot_section(lines, debug_logs.get("cot", []))
+	_append_commander_tools_section(lines, debug_logs.get("tools", []))
+	_append_commander_guardrail_section(lines, debug_logs.get("guardrail", []))
+	_append_commander_memory_section(lines, COMMANDER_MEMORY.read_entries())
 
-## Menampilkan satu kategori log dengan fallback kosong agar autoload yang belum tersedia tidak merusak overlay.
-func _append_commander_log_section(lines: Array[String], title: String, entries: Variant) -> void:
+func _append_commander_divider(lines: Array[String], title: String) -> void:
+	lines.append("[color=#2a3e44]──────────────────────[/color]")
 	lines.append("[b][color=#e6ad62]%s[/color][/b]" % title)
+
+func _append_commander_cot_section(lines: Array[String], entries: Variant) -> void:
+	_append_commander_divider(lines, "Chain-of-Thought (CoT)")
 	if not entries is Array or entries.is_empty():
-		lines.append("  (kosong)")
+		lines.append("  [color=#7a8d9a](kosong)[/color]")
 		return
 	for entry in entries:
-		lines.append("  %s" % _escape_commander_text(str(entry)))
+		var text := str(entry).strip_edges()
+		var colon_idx := text.find(": ")
+		if text.begins_with("Turn ") and colon_idx > 0:
+			var head := text.substr(0, colon_idx)
+			var body := text.substr(colon_idx + 2)
+			var pipe_idx := head.find(" | ")
+			if pipe_idx > 0:
+				var turn_lbl := _escape_commander_text(head.substr(0, pipe_idx))
+				var tool_lbl := _escape_commander_text(head.substr(pipe_idx + 3))
+				lines.append("  [color=#62b4a9][b]▸ %s[/b][/color] · [color=#ffd166]%s[/color]" % [turn_lbl, tool_lbl])
+			else:
+				lines.append("  [color=#62b4a9][b]▸ %s[/b][/color]" % _escape_commander_text(head))
+			lines.append("    [color=#dce3df]%s[/color]" % _escape_commander_text(body))
+		else:
+			lines.append("  [color=#dce3df]• %s[/color]" % _escape_commander_text(text))
+
+func _append_commander_tools_section(lines: Array[String], entries: Variant) -> void:
+	_append_commander_divider(lines, "Tool Calls & CP Budget")
+	if not entries is Array or entries.is_empty():
+		lines.append("  [color=#7a8d9a](kosong)[/color]")
+		return
+	for entry in entries:
+		var raw := str(entry).strip_edges()
+		var is_blocked := raw.begins_with("[BLOCKED]")
+		var parts := raw.split(" | ", false)
+		var head := str(parts[0]) if not parts.is_empty() else raw
+		var tool_name := head
+		var args_text := ""
+		var args_idx := head.find(" args=")
+		if args_idx > 0:
+			tool_name = head.substr(0, args_idx)
+			args_text = head.substr(args_idx + 6).strip_edges()
+		var meta_parts: Array[String] = []
+		for i in range(1, parts.size()):
+			meta_parts.append(str(parts[i]).strip_edges())
+		var meta_str := " · ".join(meta_parts)
+		var badge_color := "#e65f45" if is_blocked else "#6b9c62"
+		if meta_str.is_empty():
+			lines.append("  [color=%s][b]▸ %s[/b][/color]" % [badge_color, _escape_commander_text(tool_name)])
+		else:
+			lines.append("  [color=%s][b]▸ %s[/b][/color]  [color=#ffd166](%s)[/color]" % [badge_color, _escape_commander_text(tool_name), _escape_commander_text(meta_str)])
+		if not args_text.is_empty() and args_text != "{}":
+			lines.append("    [color=#8a9ba8]args: %s[/color]" % _escape_commander_text(args_text))
+
+func _append_commander_guardrail_section(lines: Array[String], entries: Variant) -> void:
+	_append_commander_divider(lines, "Guardrail & Fallback Status")
+	if not entries is Array or entries.is_empty():
+		lines.append("  [color=#6b9c62]✓ Aman (tidak ada pelanggaran)[/color]")
+		return
+	for entry in entries:
+		lines.append("  [color=#e65f45]⚠ %s[/color]" % _escape_commander_text(str(entry)))
+
+func _append_commander_memory_section(lines: Array[String], entries: Variant) -> void:
+	_append_commander_divider(lines, "Episodic Memory")
+	if not entries is Array or entries.is_empty():
+		lines.append("  [color=#7a8d9a](kosong)[/color]")
+		return
+	for i in range(entries.size()):
+		lines.append("  [color=#e6ad62]%d.[/color] [color=#dce3df]%s[/color]" % [i + 1, _escape_commander_text(str(entries[i]))])
+
+func _style_commander_button(button: Button, tint_color: Color, border_color: Color) -> void:
+	button.add_theme_font_size_override("font_size", 10)
+	button.add_theme_color_override("font_color", Color("e5e7df"))
+	button.add_theme_color_override("font_hover_color", Color("ffd166"))
+	var tex := load("res://assets/ui/btn_tab_normal.png") as Texture2D
+	if tex != null:
+		var normal := StyleBoxTexture.new()
+		normal.texture = tex
+		normal.texture_margin_left = 0.0
+		normal.texture_margin_right = 0.0
+		normal.texture_margin_top = 0.0
+		normal.texture_margin_bottom = 0.0
+		normal.content_margin_left = 14.0
+		normal.content_margin_right = 14.0
+		normal.content_margin_top = 8.0
+		normal.content_margin_bottom = 8.0
+		normal.modulate_color = tint_color
+		var hover := normal.duplicate()
+		hover.modulate_color = Color(tint_color.r * 1.25, tint_color.g * 1.25, tint_color.b * 1.15, 1.0)
+		button.add_theme_stylebox_override("normal", normal)
+		button.add_theme_stylebox_override("hover", hover)
+		button.add_theme_stylebox_override("pressed", hover)
+		return
+	var normal_flat := _button_style(Color("162226"), border_color)
+	normal_flat.content_margin_left = 10.0
+	normal_flat.content_margin_right = 10.0
+	normal_flat.content_margin_top = 5.0
+	normal_flat.content_margin_bottom = 5.0
+	var hover_flat := _button_style(Color("223338"), Color("ffd166"))
+	hover_flat.content_margin_left = 10.0
+	hover_flat.content_margin_right = 10.0
+	hover_flat.content_margin_top = 5.0
+	hover_flat.content_margin_bottom = 5.0
+	button.add_theme_stylebox_override("normal", normal_flat)
+	button.add_theme_stylebox_override("hover", hover_flat)
+	button.add_theme_stylebox_override("pressed", hover_flat)
 
 ## Menetralkan pembuka tag BBCode dari log agent supaya teks debug tampil sebagai data, bukan markup.
 func _escape_commander_text(value: String) -> String:
@@ -398,6 +504,21 @@ func _append_arena(lines: Array[String]) -> void:
 	lines.append("[color=#62b4a9]Arena[/color]  %s" % "  |  ".join(details))
 
 func _panel_style() -> StyleBox:
+	var portrait_tex := load("res://assets/ui/debug_panel_portrait.png") as Texture2D
+	if portrait_tex:
+		var texture_style := StyleBoxTexture.new()
+		texture_style.texture = portrait_tex
+		texture_style.region_rect = Rect2(76.0, 90.0, 616.0, 1160.0)
+		texture_style.texture_margin_left = 0.0
+		texture_style.texture_margin_right = 0.0
+		texture_style.texture_margin_top = 0.0
+		texture_style.texture_margin_bottom = 0.0
+		texture_style.content_margin_left = 44.0
+		texture_style.content_margin_right = 42.0
+		texture_style.content_margin_top = 56.0
+		texture_style.content_margin_bottom = 52.0
+		return texture_style
+
 	var tex := load("res://assets/ui/debug_panel_frame1.png") as Texture2D
 	if tex:
 		var texture_style := StyleBoxTexture.new()
@@ -423,7 +544,22 @@ func _panel_style() -> StyleBox:
 	flat_style.content_margin_bottom = 8.0
 	return flat_style
 
-func _menu_panel_style() -> StyleBoxFlat:
+func _menu_panel_style() -> StyleBox:
+	var menu_tex := load("res://assets/ui/menu_panel_frame.png") as Texture2D
+	if menu_tex != null:
+		var texture_style := StyleBoxTexture.new()
+		texture_style.texture = menu_tex
+		texture_style.region_rect = Rect2(115.0, 80.0, 602.0, 1075.0)
+		texture_style.texture_margin_left = 0.0
+		texture_style.texture_margin_right = 0.0
+		texture_style.texture_margin_top = 0.0
+		texture_style.texture_margin_bottom = 0.0
+		texture_style.content_margin_left = 22.0
+		texture_style.content_margin_right = 22.0
+		texture_style.content_margin_top = 48.0
+		texture_style.content_margin_bottom = 48.0
+		return texture_style
+
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.04, 0.06, 0.09, 0.94)
 	style.border_color = Color("9e7d3b")
