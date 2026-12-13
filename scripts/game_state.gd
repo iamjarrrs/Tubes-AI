@@ -236,9 +236,13 @@ func choose_npc_loadout() -> void:
 	for weapon in weapons:
 		for armor in armors:
 			for accessory in accessories:
-				candidates.append({"weapon": weapon, "armor": armor, "accessory": accessory})
+				var candidate := {"weapon": weapon, "armor": armor, "accessory": accessory}
+				# Hard-filter sebelum SA: kandidat overweight tidak pernah masuk ruang pencarian.
+				if _npc_candidate_weight(candidate) <= MAX_LOADOUT_WEIGHT:
+					candidates.append(candidate)
 
 	if candidates.is_empty():
+		npc_loadout = _fallback_npc_loadout(element)
 		return
 
 	var rng := RandomNumberGenerator.new()
@@ -254,9 +258,9 @@ func choose_npc_loadout() -> void:
 		var current_score := _score_npc_candidate(candidates[current_index], element)
 		var proposed_score := _score_npc_candidate(candidates[proposed_index], element)
 		var score_delta := proposed_score - current_score
-		if score_delta >= 0.0 or rng.randf() < exp(score_delta / maxf(temperature, 0.01)):
+		if _npc_candidate_weight(candidates[proposed_index]) <= MAX_LOADOUT_WEIGHT and (score_delta >= 0.0 or rng.randf() < exp(score_delta / maxf(temperature, 0.01))):
 			current_index = proposed_index
-		if proposed_score > best_score:
+		if _npc_candidate_weight(candidates[proposed_index]) <= MAX_LOADOUT_WEIGHT and proposed_score > best_score:
 			best_index = proposed_index
 			best_score = proposed_score
 		temperature *= 0.94
@@ -267,6 +271,24 @@ func choose_npc_loadout() -> void:
 		"armor": candidates[best_index]["armor"].duplicate(true),
 		"accessory": candidates[best_index]["accessory"].duplicate(true)
 	}
+	if _npc_candidate_weight(npc_loadout) > MAX_LOADOUT_WEIGHT:
+		npc_loadout = _fallback_npc_loadout(element)
+
+func _npc_candidate_weight(candidate: Dictionary) -> int:
+	var total_weight := 0
+	for category in ["weapon", "armor", "accessory"]:
+		var item: Dictionary = candidate.get(category, {})
+		total_weight += int(item.get("weight", 0))
+	return total_weight
+
+func _fallback_npc_loadout(element: String) -> Dictionary:
+	# Item netral teringan tersedia di semua draft dan menjaga fallback tetap di bawah hard limit.
+	return {
+		"element": element,
+		"weapon": get_item_catalog("weapon").filter(func(item: Dictionary): return item["name"] == "Dagger")[0],
+		"armor": get_item_catalog("armor").filter(func(item: Dictionary): return item["name"] == "Leather Vest")[0],
+		"accessory": get_item_catalog("accessory").filter(func(item: Dictionary): return item["name"] == "None")[0]
+	}
 
 func _compatible_items(category: String, element: String) -> Array[Dictionary]:
 	var compatible: Array[Dictionary] = []
@@ -276,6 +298,9 @@ func _compatible_items(category: String, element: String) -> Array[Dictionary]:
 	return compatible
 
 func _score_npc_candidate(candidate: Dictionary, element: String) -> float:
+	var excess_weight := _npc_candidate_weight(candidate) - MAX_LOADOUT_WEIGHT
+	if excess_weight > 0:
+		return -10000.0 * float(excess_weight)
 	var score := 0.0
 	for category in ["weapon", "armor", "accessory"]:
 		var item: Dictionary = candidate[category]

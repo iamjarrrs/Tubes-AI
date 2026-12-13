@@ -74,8 +74,19 @@ func calculate_power(w: Dictionary, a: Dictionary, acc: Dictionary, npc_elem: St
 	return (base_atk * mult) + base_def + float(acc.get("hp", 0)) * 0.5 + float(acc.get("damage_reduction", 0)) * 0.5
 
 func evaluate_fitness(combination: Dictionary, npc_elem: String, mc_power: float, mc_elem: String) -> float:
+	var excess_weight := _combination_weight(combination) - MAX_WEIGHT
+	if excess_weight > 0:
+		# Penalti besar menjadi pertahanan kedua jika kombinasi bypass filter CSP.
+		return -10000.0 * float(excess_weight)
 	var npc_power = calculate_power(combination["weapon"], combination["armor"], combination["accessory"], npc_elem, mc_elem)
 	return -abs(npc_power - mc_power)
+
+func _combination_weight(combination: Dictionary) -> int:
+	var total_weight := 0
+	for category in ["weapon", "armor", "accessory"]:
+		var item: Dictionary = combination.get(category, {})
+		total_weight += int(item.get("weight", 0))
+	return total_weight
 
 # =========================================================
 # 4. LOCAL SEARCH (SIMULATED ANNEALING)
@@ -83,9 +94,11 @@ func evaluate_fitness(combination: Dictionary, npc_elem: String, mc_power: float
 func run_simulated_annealing(mc_power: float, mc_elem: String, npc_elem: String) -> Dictionary:
 	var valid_space = get_valid_combinations(npc_elem)
 	if valid_space.is_empty():
-		return {}
+		return _fallback_combination(npc_elem)
 		
 	var current_state = valid_space[randi() % valid_space.size()]
+	if _combination_weight(current_state) > MAX_WEIGHT:
+		current_state = _fallback_combination(npc_elem)
 	var current_fitness = evaluate_fitness(current_state, npc_elem, mc_power, mc_elem)
 	
 	var best_state = current_state
@@ -97,6 +110,9 @@ func run_simulated_annealing(mc_power: float, mc_elem: String, npc_elem: String)
 	
 	while temp > min_temp:
 		var neighbor_state = valid_space[randi() % valid_space.size()]
+		if _combination_weight(neighbor_state) > MAX_WEIGHT:
+			# Tolak transisi ilegal sebelum menghitung probabilitas penerimaan SA.
+			continue
 		var neighbor_fitness = evaluate_fitness(neighbor_state, npc_elem, mc_power, mc_elem)
 		var delta = neighbor_fitness - current_fitness
 		
@@ -110,3 +126,17 @@ func run_simulated_annealing(mc_power: float, mc_elem: String, npc_elem: String)
 		temp *= cooling_rate
 		
 	return best_state
+
+func _fallback_combination(npc_elem: String) -> Dictionary:
+	var valid_space := get_valid_combinations(npc_elem)
+	if not valid_space.is_empty():
+		return valid_space[0]
+	var weapon := WEAPONS[0]
+	var armor := ARMORS[0]
+	var accessory := ACCESSORIES[0]
+	return {
+		"weapon": weapon,
+		"armor": armor,
+		"accessory": accessory,
+		"total_weight": int(weapon["weight"]) + int(armor["weight"]) + int(accessory["weight"])
+	}
