@@ -246,7 +246,7 @@ func _execute_instant_action(action_name: String) -> void:
 			match buff_type:
 				"ATTACK":
 					game_state.npc_base_stats["attack"] = int(game_state.npc_base_stats.get("attack", 30)) + 10
-				"DEFENSE":
+				"DEFEND":
 					game_state.npc_base_stats["defense"] = int(game_state.npc_base_stats.get("defense", 0)) + 15
 				"HEAL":
 					game_state.npc_base_stats["hp"] = int(game_state.npc_base_stats.get("hp", 100)) + 25
@@ -269,7 +269,7 @@ func _standby_after_buff() -> void:
 	match buff_type:
 		"ATTACK":
 			buff_label = "+10 ATK"
-		"DEFENSE":
+		"DEFEND":
 			buff_label = "+15 DEF"
 		"HEAL":
 			buff_label = "+25 HP"
@@ -311,7 +311,7 @@ func _on_item_collected(by: Node) -> void:
 			"ATTACK":
 				game_state.mc_base_stats["attack"] = int(game_state.mc_base_stats.get("attack", 30)) + 10
 				buff_label = "+10 ATK"
-			"DEFENSE":
+			"DEFEND":
 				game_state.mc_base_stats["defense"] = int(game_state.mc_base_stats.get("defense", 0)) + 15
 				buff_label = "+15 DEF"
 			"HEAL":
@@ -425,8 +425,6 @@ func _finish_navigation() -> void:
 	player.set_physics_process(false)
 	npc.call("stop_planner_navigation")
 	npc.set_physics_process(false)
-	if overlay:
-		overlay.visible = false
 	_show_battle_prompt("NPC SIAP BERTARUNG", "Tekan [B] atau klik tombol di bawah untuk Memulai Pertarungan Minimax.")
 
 func _show_battle_prompt(title_text: String = "NPC SIAP BERTARUNG", subtitle_text: String = "Tekan [B] untuk Memulai Pertarungan") -> void:
@@ -507,8 +505,6 @@ func _start_battle() -> void:
 	if is_instance_valid(npc):
 		npc.call("stop_planner_navigation")
 		npc.set_physics_process(false)
-	if is_instance_valid(overlay):
-		overlay.visible = false
 
 	var battle_script := load("res://scripts/battle_ui.gd") as Script
 	if battle_script == null:

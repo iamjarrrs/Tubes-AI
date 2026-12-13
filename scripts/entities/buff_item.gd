@@ -76,7 +76,7 @@ func _on_body_entered(body: Node2D) -> void:
 func set_buff_type(type_name: String) -> void:
 	var normalized := type_name.strip_edges().to_upper()
 	match normalized:
-		"ATTACK", "DEFENSE", "HEAL":
+		"ATTACK", "DEFEND", "HEAL":
 			buff_type = normalized
 		_:
 			buff_type = ""
@@ -86,7 +86,7 @@ func _get_buff_label() -> String:
 	match buff_type:
 		"ATTACK":
 			return "★ BUFF (+10 ATK) ★"
-		"DEFENSE":
+		"DEFEND":
 			return "★ BUFF (+15 DEF) ★"
 		"HEAL":
 			return "★ BUFF (+25 HP) ★"
@@ -97,7 +97,7 @@ func _get_buff_colors() -> Dictionary:
 	match buff_type:
 		"ATTACK":
 			return {"liquid": Color("ff5a5f"), "light": Color("ffb0a8"), "aura": Color("ff3038")}
-		"DEFENSE":
+		"DEFEND":
 			return {"liquid": Color("4fa3ff"), "light": Color("a5d4ff"), "aura": Color("2478d4")}
 		"HEAL":
 			return {"liquid": Color("49d17d"), "light": Color("b7f0ca"), "aura": Color("2bad66")}

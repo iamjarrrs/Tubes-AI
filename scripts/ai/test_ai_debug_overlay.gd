@@ -44,7 +44,7 @@ func _run_tests() -> void:
 	_check(not overlay.panel.visible, "Panel dimulai tertutup")
 	overlay._toggle_menu()
 	_check(overlay.menu_panel.visible, "Tombol menu membuka dropdown")
-	_check(overlay.menu_buttons.size() == 3, "Dropdown hanya memuat KB, Planner, dan Decision")
+	_check(overlay.menu_buttons.size() == 4, "Dropdown memuat KB, Planner, Decision, dan Commander")
 
 	overlay._select_section("kb")
 	_check(overlay.panel.visible and not overlay.menu_panel.visible, "Memilih KB menampilkan panel dan menutup menu")
@@ -58,6 +58,22 @@ func _run_tests() -> void:
 	overlay._select_section("decision")
 	_check(overlay.content_label.text.contains("Policy") and overlay.content_label.text.contains("Belief"), "Halaman Decision menampilkan policy dan belief")
 	_check(overlay.content_label.text.contains("Transisi") and overlay.content_label.text.contains("Reward"), "Halaman Decision menampilkan model MDP")
+
+	overlay._select_section("commander")
+	_check(overlay.commander_controls.visible and overlay.commander_controls.get_child_count() == 2, "Commander menyediakan kontrol refresh dan clear memory")
+	var commander_agent := root.get_node_or_null("CommanderAgent")
+	if commander_agent != null:
+		commander_agent.set("debug_logs", {
+			"cot": ["mutate_arena_buff: Berdasarkan matchup dan CP yang tersedia, pilih buff DEFEND."],
+			"tools": ["mutate_arena_buff args={\"buff_type\":\"DEFEND\"} | CP tersisa=0/2"],
+			"guardrail": ["FALLBACK: status uji"]
+		})
+		overlay._refresh_display()
+		_check(overlay.content_label.text.contains("Chain-of-Thought (CoT)"), "Commander menampilkan bagian CoT")
+		_check(overlay.content_label.text.contains("Tool Calls & CP Budget") and overlay.content_label.text.contains("buff_type"), "Commander menampilkan argumen tool dan saldo CP")
+		_check(overlay.content_label.text.contains("Guardrail & Fallback Status"), "Commander menampilkan status guardrail")
+		_check(overlay.content_label.text.contains("Episodic Memory"), "Commander menampilkan bagian episodic memory")
+		commander_agent.set("debug_logs", {"cot": [], "tools": [], "guardrail": []})
 
 	var f3_event := InputEventKey.new()
 	f3_event.keycode = KEY_F3

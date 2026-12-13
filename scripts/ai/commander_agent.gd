@@ -21,7 +21,7 @@ const GROQ_DEFAULT_MODEL := "openai/gpt-oss-120b"
 const GEMINI_ENDPOINT := "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 const GEMINI_DEFAULT_MODEL := "gemini-3.5-flash-lite"
 
-const VALID_BUFF_TYPES: Array[String] = ["ATTACK", "DEFENSE", "HEAL"]
+const VALID_BUFF_TYPES: Array[String] = ["ATTACK", "DEFEND", "HEAL"]
 const TOOL_COSTS := {
 	"inspect_matchup": 0,
 	"read_episodic_memory": 0,
@@ -227,6 +227,10 @@ func _handle_plan_http_result(result: int, response_code: int, body_dict: Dictio
 	_conversation_history.append(message)
 
 	var content_text := str(message.get("content", "")).strip_edges()
+	var reasoning_text := str(message.get("reasoning", message.get("reasoning_content", ""))).strip_edges()
+	if not reasoning_text.is_empty():
+		content_text = (content_text + "\n" + reasoning_text).strip_edges()
+	# Simpan teks assistant jika tersedia; alasan per-tool diambil dari field schema `thought` di bawah.
 	if not content_text.is_empty():
 		debug_logs["cot"].append("Turn %d: %s" % [_turn_count, content_text])
 
@@ -248,9 +252,9 @@ func _handle_plan_http_result(result: int, response_code: int, body_dict: Dictio
 		var func_obj: Dictionary = tc.get("function", {})
 		var tool_name := str(func_obj.get("name", ""))
 		var raw_args = func_obj.get("arguments", "{}")
-		var args_dict := _parse_tool_args(raw_args)
+		var args_value: Variant = _parse_tool_args(raw_args)
 
-		var tool_outcome := _execute_tool_with_guardrail(tool_name, args_dict)
+		var tool_outcome := _execute_tool_with_guardrail(tool_name, args_value)
 		_conversation_history.append({
 			"role": "tool",
 			"tool_call_id": tc_id,
@@ -265,69 +269,120 @@ func _handle_plan_http_result(result: int, response_code: int, body_dict: Dictio
 	_dispatch_next_plan_turn()
 
 
-func _execute_tool_with_guardrail(tool_name: String, args: Dictionary) -> Dictionary:
+func _execute_tool_with_guardrail(tool_name: String, raw_args: Variant) -> Dictionary:
 	if not TOOL_COSTS.has(tool_name):
-		var err_msg := "ERROR: Tool '%s' tidak dikenal." % tool_name
-		_log_guardrail(err_msg)
-		return {"ok": false, "message": err_msg}
+		return _tool_error(tool_name, {}, "schema_validation", "Tool '%s' tidak dikenal." % tool_name)
+
+	var args: Dictionary = raw_args if raw_args is Dictionary else {}
+	var schema_error := _validate_tool_arguments(tool_name, raw_args)
+	if not schema_error.is_empty():
+		return _tool_error(tool_name, args, "schema_validation", schema_error)
+	# Catat rationale hanya setelah schema valid, tetapi sebelum guardrail CP atau aksi berjalan.
+	var thought := str(args["thought"]).strip_edges()
+	debug_logs["cot"].append("Turn %d | %s: %s" % [_turn_count, tool_name, thought])
 
 	var cost := int(TOOL_COSTS[tool_name])
 	if _used_cp + cost > MAX_CP:
-		var budget_err := "ERROR: CP budget exceeded (%d/%d) saat memanggil %s (butuh %d CP). Pilih aksi lain dalam sisa %d CP atau panggil publish_command." % [
+		var budget_err := "CP budget exceeded (%d/%d) saat memanggil %s (butuh %d CP). Pilih aksi lain dalam sisa %d CP atau panggil publish_command." % [
 			_used_cp + cost, MAX_CP, tool_name, cost, MAX_CP - _used_cp
 		]
-		_log_guardrail(budget_err)
-		debug_logs["tools"].append("[BLOCKED] %s (cost %d CP, used %d/%d)" % [tool_name, cost, _used_cp, MAX_CP])
-		return {"ok": false, "message": budget_err}
+		return _tool_error(tool_name, args, "cp_budget", budget_err)
 
 	match tool_name:
 		"inspect_matchup":
 			var matchup := _tool_inspect_matchup()
-			debug_logs["tools"].append("inspect_matchup() -> 0 CP (sisa %d)" % (MAX_CP - _used_cp))
+			_record_tool_call(tool_name, args, cost, "ok")
 			return {"ok": true, "message": JSON.stringify(matchup)}
 
 		"read_episodic_memory":
 			var entries := _tool_read_episodic_memory()
-			debug_logs["tools"].append("read_episodic_memory() -> %d entri, 0 CP" % entries.size())
+			_record_tool_call(tool_name, args, cost, "ok (%d entri)" % entries.size())
 			return {"ok": true, "message": JSON.stringify({"entries": entries})}
 
 		"set_mdp_prior":
-			var raw_val = args.get("prior_value", args.get("val", null))
-			if not (raw_val is float or raw_val is int):
-				var type_err := "ERROR: Parameter prior_value harus berupa angka float (0.1 - 0.95)."
-				_log_guardrail(type_err)
-				return {"ok": false, "message": type_err}
-			var val := float(raw_val)
-			if val < MIN_PRIOR or val > MAX_PRIOR:
-				var range_err := "ERROR: prior_value %.2f di luar rentang valid [%.2f, %.2f]." % [val, MIN_PRIOR, MAX_PRIOR]
-				_log_guardrail(range_err)
-				return {"ok": false, "message": range_err}
+			var raw_val: Variant = args["belief_success"]
+			var val := clampf(float(raw_val), MIN_PRIOR, MAX_PRIOR)
 			_used_cp += cost
 			_set_override("belief_success", val)
-			debug_logs["tools"].append("set_mdp_prior(%.2f) -> -1 CP (sisa %d)" % [val, MAX_CP - _used_cp])
+			_record_tool_call(tool_name, args, cost, "ok")
 			return {"ok": true, "message": JSON.stringify({"status": "ok", "belief_success": val, "remaining_cp": MAX_CP - _used_cp})}
 
 		"mutate_arena_buff":
-			var raw_type := str(args.get("buff_type", args.get("type", ""))).strip_edges().to_upper()
-			if not VALID_BUFF_TYPES.has(raw_type):
-				var buff_err := "ERROR: buff_type '%s' tidak valid. Gunakan ATTACK, DEFENSE, atau HEAL." % raw_type
-				_log_guardrail(buff_err)
-				return {"ok": false, "message": buff_err}
+			var raw_type := str(args["buff_type"])
 			_used_cp += cost
 			_set_override("buff_type", raw_type)
-			debug_logs["tools"].append("mutate_arena_buff(%s) -> -2 CP (sisa %d)" % [raw_type, MAX_CP - _used_cp])
+			_record_tool_call(tool_name, args, cost, "ok")
 			return {"ok": true, "message": JSON.stringify({"status": "ok", "buff_type": raw_type, "remaining_cp": MAX_CP - _used_cp})}
 
 		"publish_command":
-			var taunt := str(args.get("taunt", args.get("taunt_text", DEFAULT_TAUNT))).strip_edges()
+			var taunt := str(args["taunt"]).strip_edges()
 			if taunt.is_empty():
-				taunt = DEFAULT_TAUNT
+				return _tool_error(tool_name, args, "schema_validation", "taunt tidak boleh kosong.")
 			if taunt.length() > 120:
 				taunt = taunt.substr(0, 120)
-			debug_logs["tools"].append("publish_command(\"%s\") -> selesai" % taunt)
+			_record_tool_call(tool_name, args, cost, "published")
 			return {"ok": true, "published": true, "taunt": taunt, "message": JSON.stringify({"status": "published"})}
 
 	return {"ok": false, "message": "ERROR: Tool tidak ditangani."}
+
+
+func _validate_tool_arguments(tool_name: String, raw_args: Variant) -> String:
+	if not raw_args is Dictionary:
+		return "arguments harus berupa objek JSON yang valid."
+	var schema := _tool_parameters_for(tool_name)
+	if schema.is_empty():
+		return "Schema untuk tool '%s' tidak tersedia." % tool_name
+	var args: Dictionary = raw_args
+	var properties: Dictionary = schema.get("properties", {})
+	for required_key in schema.get("required", []):
+		if not args.has(required_key):
+			return "Field wajib '%s' tidak ditemukan." % required_key
+	for key in args:
+		if not properties.has(key):
+			return "Field '%s' tidak terdaftar dalam schema." % key
+		var property: Dictionary = properties[key]
+		match str(property.get("type", "")):
+			"number":
+				if not (args[key] is int or args[key] is float):
+					return "Field '%s' harus bertipe number." % key
+				if property.has("minimum") and float(args[key]) < float(property["minimum"]):
+					return "Field '%s' lebih kecil dari minimum %.2f." % [key, float(property["minimum"])]
+				if property.has("maximum") and float(args[key]) > float(property["maximum"]):
+					return "Field '%s' lebih besar dari maksimum %.2f." % [key, float(property["maximum"])]
+			"string":
+				if not args[key] is String:
+					return "Field '%s' harus bertipe string." % key
+		if property.has("enum") and not property["enum"].has(args[key]):
+			return "Field '%s' bernilai invalid; pilihan: %s." % [key, ", ".join(property["enum"])]
+	if not args.has("thought") or not args["thought"] is String or str(args["thought"]).strip_edges().is_empty():
+		return "Field wajib 'thought' harus berupa string non-kosong."
+	return ""
+
+
+func _tool_parameters_for(tool_name: String) -> Dictionary:
+	for tool in _build_tool_schemas():
+		var function_schema: Dictionary = tool.get("function", {})
+		if str(function_schema.get("name", "")) == tool_name:
+			return function_schema.get("parameters", {})
+	return {}
+
+
+func _tool_error(tool_name: String, args: Dictionary, category: String, reason: String) -> Dictionary:
+	_log_guardrail("%s: %s" % [category.to_upper(), reason])
+	_record_tool_call(tool_name, args, int(TOOL_COSTS.get(tool_name, 0)), "BLOCKED: " + category)
+	return {
+		"ok": false,
+		"message": JSON.stringify({"ok": false, "error": reason, "guardrail": category, "remaining_cp": MAX_CP - _used_cp})
+	}
+
+
+func _record_tool_call(tool_name: String, args: Dictionary, cost: int, status: String) -> void:
+	var clean_args := args.duplicate(true)
+	# CoT sudah punya bagian tersendiri; mengecualikannya menjaga daftar tool tetap ringkas.
+	clean_args.erase("thought")
+	debug_logs["tools"].append("%s args=%s | biaya=%d CP | status=%s | CP tersisa=%d/%d" % [
+		tool_name, JSON.stringify(clean_args), cost, status, MAX_CP - _used_cp, MAX_CP
+	])
 
 
 func _tool_inspect_matchup() -> Dictionary:
@@ -352,16 +407,32 @@ func _tool_inspect_matchup() -> Dictionary:
 	return {
 		"mc": {
 			"element": mc_elem,
-			"stats": _compute_total_stats(mc_loadout, mc_base)
+			"stats": _compute_total_stats(mc_loadout, mc_base),
+			"equipment": _equipment_summary(mc_loadout)
 		},
 		"npc": {
 			"element": npc_elem,
-			"stats": _compute_total_stats(npc_loadout, npc_base)
+			"stats": _compute_total_stats(npc_loadout, npc_base),
+			"equipment": _equipment_summary(npc_loadout)
 		},
+		"map": str(gs.get("selected_map")) if "selected_map" in gs else "",
 		"element_relation": relation,
 		"npc_element_multiplier": npc_mult,
 		"remaining_cp": MAX_CP - _used_cp
 	}
+
+
+func _equipment_summary(loadout: Dictionary) -> Dictionary:
+	var equipment := {}
+	for category in ["weapon", "armor", "accessory"]:
+		var item: Dictionary = loadout.get(category, {})
+		equipment[category] = {
+			"name": str(item.get("name", "None")),
+			"attack": int(item.get("atk", item.get("power", 0))),
+			"defense": int(item.get("def", item.get("defense", 0))),
+			"hp": int(item.get("hp", 0))
+		}
+	return equipment
 
 
 func _tool_read_episodic_memory() -> Array:
@@ -442,7 +513,7 @@ func _handle_reflection_response(response_code: int, body_dict: Dictionary) -> v
 	if choices.is_empty() or not (choices[0] is Dictionary):
 		return
 	var msg: Dictionary = choices[0].get("message", {})
-	var sentence := str(msg.get("content", "")).strip_edges()
+	var sentence := _single_reflection_sentence(str(msg.get("content", "")))
 	if sentence.is_empty():
 		return
 	if _memory_override != null and _memory_override.has_method("append_entry"):
@@ -451,6 +522,24 @@ func _handle_reflection_response(response_code: int, body_dict: Dictionary) -> v
 		var mem_script = load(MEMORY_SCRIPT_PATH)
 		if mem_script != null and mem_script.has_method("append_entry"):
 			mem_script.append_entry(sentence)
+
+
+func _single_reflection_sentence(text: String) -> String:
+	var sentence := text.strip_edges().replace("\n", " ").replace("\r", " ")
+	var sentence_end := -1
+	for index in range(sentence.length()):
+		if sentence[index] in [".", "!", "?"]:
+			sentence_end = index
+			break
+	if sentence_end >= 0:
+		sentence = sentence.substr(0, sentence_end + 1)
+	var words := sentence.split(" ", false)
+	if words.size() > 25:
+		words = words.slice(0, 25)
+		sentence = " ".join(words).strip_edges()
+	if not sentence.is_empty() and not sentence.ends_with(".") and not sentence.ends_with("!") and not sentence.ends_with("?"):
+		sentence += "."
+	return sentence
 
 
 func _build_provider_chain() -> Array:
@@ -588,21 +677,26 @@ func _build_system_prompt() -> String:
 		+ "Aturan elemen: Fire > Nature > Water > Fire (unggul 1.25x, lemah 0.85x). "
 		+ "Modal anggaranmu TEPAT 2 CP (Commander Point). "
 		+ "Langkah wajib: 1) Panggil inspect_matchup dan read_episodic_memory (0 CP). "
-		+ "2) Analisis situasi dalam field content (Chain of Thought singkat), lalu pilih strategi: "
-		+ "set_mdp_prior(val) [1 CP, rentang 0.1-0.95] dan/atau mutate_arena_buff(type) [2 CP, ATTACK/DEFENSE/HEAL]. "
+		+ "2) Sertakan field thought non-kosong pada SETIAP tool call sebagai ringkasan alasan singkat yang dapat ditampilkan; jangan menaruhnya di field content. Lalu pilih strategi: "
+		+ "set_mdp_prior(belief_success) [1 CP, rentang 0.1-0.95] dan/atau mutate_arena_buff(buff_type) [2 CP, ATTACK/DEFEND/HEAL]. "
 		+ "Jangan melebihi total 2 CP. "
 		+ "3) Wajib akhiri sesi dengan memanggil publish_command(taunt) [0 CP, maks 120 karakter]."
 	)
 
 
 func _build_tool_schemas() -> Array:
+	# Minta rationale singkat yang layak tampil di UI, bukan uraian penalaran privat langkah demi langkah.
+	var thought_property := {
+		"type": "string",
+		"description": "Ringkasan alasan singkat yang dapat ditampilkan: mengapa tool ini dipanggil berdasarkan matchup, memori, dan sisa CP."
+	}
 	return [
 		{
 			"type": "function",
 			"function": {
 				"name": "inspect_matchup",
 				"description": "Membaca elemen dan total stat (attack, defense, hp) MC vs NPC serta keunggulan elemen.",
-				"parameters": {"type": "object", "properties": {}, "required": []}
+				"parameters": {"type": "object", "properties": {"thought": thought_property.duplicate(true)}, "required": ["thought"]}
 			}
 		},
 		{
@@ -610,7 +704,7 @@ func _build_tool_schemas() -> Array:
 			"function": {
 				"name": "read_episodic_memory",
 				"description": "Membaca maksimal 5 catatan pelajaran dari pertarungan sebelumnya.",
-				"parameters": {"type": "object", "properties": {}, "required": []}
+				"parameters": {"type": "object", "properties": {"thought": thought_property.duplicate(true)}, "required": ["thought"]}
 			}
 		},
 		{
@@ -621,9 +715,10 @@ func _build_tool_schemas() -> Array:
 				"parameters": {
 					"type": "object",
 					"properties": {
-						"prior_value": {"type": "number", "description": "Nilai float antara 0.1 dan 0.95"}
+						"belief_success": {"type": "number", "description": "Nilai prior yang di-clamp pada rentang 0.1 sampai 0.95"},
+						"thought": thought_property.duplicate(true)
 					},
-					"required": ["prior_value"]
+					"required": ["belief_success", "thought"]
 				}
 			}
 		},
@@ -635,9 +730,10 @@ func _build_tool_schemas() -> Array:
 				"parameters": {
 					"type": "object",
 					"properties": {
-						"buff_type": {"type": "string", "enum": ["ATTACK", "DEFENSE", "HEAL"]}
+						"buff_type": {"type": "string", "enum": ["ATTACK", "DEFEND", "HEAL"]},
+						"thought": thought_property.duplicate(true)
 					},
-					"required": ["buff_type"]
+					"required": ["buff_type", "thought"]
 				}
 			}
 		},
@@ -649,23 +745,23 @@ func _build_tool_schemas() -> Array:
 				"parameters": {
 					"type": "object",
 					"properties": {
-						"taunt": {"type": "string", "description": "Pesan gertakan singkat maks 120 karakter"}
+						"taunt": {"type": "string", "description": "Pesan gertakan singkat maks 120 karakter"},
+						"thought": thought_property.duplicate(true)
 					},
-					"required": ["taunt"]
+					"required": ["taunt", "thought"]
 				}
 			}
 		}
 	]
 
 
-func _parse_tool_args(raw_args: Variant) -> Dictionary:
+func _parse_tool_args(raw_args: Variant) -> Variant:
 	if raw_args is Dictionary:
 		return raw_args
 	if raw_args is String:
 		var parsed: Variant = JSON.parse_string(raw_args)
-		if parsed is Dictionary:
-			return parsed
-	return {}
+		return parsed
+	return null
 
 
 func _compute_total_stats(loadout: Dictionary, base_stats: Dictionary) -> Dictionary:
